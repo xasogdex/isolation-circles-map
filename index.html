@@ -4,7 +4,6 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Domestic Isolation Circles Map</title>
-  <link rel="stylesheet" href="https://unpkg.com" />
   <style>
     * { box-sizing: border-box; margin: 0; padding: 0; }
     body { font-family: system-ui, -apple-system, sans-serif; background: #0f172a; color: #f8fafc; }
@@ -39,111 +38,124 @@
   </div>
   <div id="map"></div>
 
-  <script src="https://unpkg.com"></script>
   <script src="data.js"></script>
   <script>
-    const map = L.map("map", { worldCopyJump: true }).setView([15, 0], 2);
-    L.tileLayer("https://{s}about:sanitized{z}/{x}/{y}{r}.png", {
-      attribution: "&copy; OpenStreetMap contributors &copy; CARTO",
-      maxZoom: 18
-    }).addTo(map);
+    const cdnBase = ["https://", "https://unpkg.com"].join("");
+    const css = document.createElement("link");
+    css.rel = "stylesheet";
+    css.href = cdnBase + "leaflet.css";
+    document.head.appendChild(css);
 
-    let activeLayer = L.layerGroup().addTo(map);
-    const select = document.getElementById("countrySelect");
-    const details = document.getElementById("details");
+    const script = document.createElement("script");
+    script.src = cdnBase + "leaflet.js";
+    script.onload = initApp;
+    document.body.appendChild(script);
 
-    function destPoint([lat, lon], bearingDeg, distMiles) {
-      const R = 3958.7613;
-      const d = distMiles / R;
-      const brng = (bearingDeg * Math.PI) / 180;
-      const lat1 = (lat * Math.PI) / 180;
-      const lon1 = (lon * Math.PI) / 180;
+    function initApp() {
+      const map = L.map("map", { worldCopyJump: true }).setView([15, 0], 2);
+      const tileUrl = ["https://", "{s}about:sanitized{z}/{x}/{y}{r}.png"].join("");
+      L.tileLayer(tileUrl, {
+        attribution: "&copy; OpenStreetMap contributors &copy; CARTO",
+        maxZoom: 18
+      }).addTo(map);
 
-      const lat2 = Math.asin(
-        Math.sin(lat1) * Math.cos(d) + Math.cos(lat1) * Math.sin(d) * Math.cos(brng)
-      );
-      let lon2 = lon1 + Math.atan2(
-        Math.sin(brng) * Math.sin(d) * Math.cos(lat1),
-        Math.cos(d) - Math.sin(lat1) * Math.sin(lat2)
-      );
-      lon2 = ((((lon2 * 180) / Math.PI) + 540) % 360) - 180;
-      return [(lat2 * 180) / Math.PI, lon2];
-    }
+      let activeLayer = L.layerGroup().addTo(map);
+      const select = document.getElementById("countrySelect");
+      const details = document.getElementById("details");
 
-    function buildGeodesicSegments(center, radiusMiles, steps = 360) {
-      const segments = [[]];
-      let prev = null;
-      for (let i = 0; i <= steps; i++) {
-        const pt = destPoint(center, (i * 360) / steps, radiusMiles);
-        if (prev && Math.abs(pt[1] - prev[1]) > 180) segments.push([]);
-        segments[segments.length - 1].push(pt);
-        prev = pt;
+      function destPoint([lat, lon], bearingDeg, distMiles) {
+        const R = 3958.7613;
+        const d = distMiles / R;
+        const brng = (bearingDeg * Math.PI) / 180;
+        const lat1 = (lat * Math.PI) / 180;
+        const lon1 = (lon * Math.PI) / 180;
+
+        const lat2 = Math.asin(
+          Math.sin(lat1) * Math.cos(d) + Math.cos(lat1) * Math.sin(d) * Math.cos(brng)
+        );
+        let lon2 = lon1 + Math.atan2(
+          Math.sin(brng) * Math.sin(d) * Math.cos(lat1),
+          Math.cos(d) - Math.sin(lat1) * Math.sin(lat2)
+        );
+        lon2 = ((((lon2 * 180) / Math.PI) + 540) % 360) - 180;
+        return [(lat2 * 180) / Math.PI, lon2];
       }
-      return segments;
-    }
 
-    function renderCountry(item) {
-      activeLayer.clearLayers();
+      function buildGeodesicSegments(center, radiusMiles, steps = 360) {
+        const segments = [[]];
+        let prev = null;
+        for (let i = 0; i <= steps; i++) {
+          const pt = destPoint(center, (i * 360) / steps, radiusMiles);
+          if (prev && Math.abs(pt[1] - prev[1]) > 180) segments.push([]);
+          segments[segments.length - 1].push(pt);
+          prev = pt;
+        }
+        return segments;
+      }
 
-      const segments = buildGeodesicSegments(item.originCoords, item.radiusMiles);
-      segments.forEach(seg => {
-        L.polyline(seg, { color: "#38bdf8", weight: 2.5, dashArray: "6, 4" }).addTo(activeLayer);
+      function renderCountry(item) {
+        activeLayer.clearLayers();
+
+        const segments = buildGeodesicSegments(item.originCoords, item.radiusMiles);
+        segments.forEach(seg => {
+          L.polyline(seg, { color: "#38bdf8", weight: 2.5, dashArray: "6, 4" }).addTo(activeLayer);
+        });
+
+        L.circleMarker(item.originCoords, {
+          radius: 7, color: "#f43f5e", fillColor: "#f43f5e", fillOpacity: 0.9
+        }).bindPopup(`<b>Farthest Point:</b><br>${item.originName}`).addTo(activeLayer);
+
+        L.circleMarker(item.hubCoords, {
+          radius: 7, color: "#22c55e", fillColor: "#22c55e", fillOpacity: 0.9
+        }).bindPopup(`<b>Nearest Domestic Hub:</b><br>${item.hubName}`).addTo(activeLayer);
+
+        const linePts = [];
+        const steps = 80;
+        for (let i = 0; i <= steps; i++) {
+          const f = i / steps;
+          const [lat1, lon1] = item.originCoords.map(v => (v * Math.PI) / 180);
+          const [lat2, lon2] = item.hubCoords.map(v => (v * Math.PI) / 180);
+          const d = 2 * Math.asin(Math.sqrt(
+            Math.sin((lat2 - lat1) / 2) ** 2 +
+            Math.cos(lat1) * Math.cos(lat2) * Math.sin((lon2 - lon1) / 2) ** 2
+          ));
+          if (d === 0) break;
+          const A = Math.sin((1 - f) * d) / Math.sin(d);
+          const B = Math.sin(f * d) / Math.sin(d);
+          const x = A * Math.cos(lat1) * Math.cos(lon1) + B * Math.cos(lat2) * Math.cos(lon2);
+          const y = A * Math.cos(lat1) * Math.sin(lon1) + B * Math.cos(lat2) * Math.sin(lon2);
+          const z = A * Math.sin(lat1) + B * Math.sin(lat2);
+          const lat = (Math.atan2(z, Math.sqrt(x * x + y * y)) * 180) / Math.PI;
+          const lon = (Math.atan2(y, x) * 180) / Math.PI;
+          if (linePts.length && Math.abs(lon - linePts[linePts.length - 1][1]) > 180) {
+            L.polyline([...linePts], { color: "#facc15", weight: 2 }).addTo(activeLayer);
+            linePts.length = 0;
+          }
+          linePts.push([lat, lon]);
+        }
+        if (linePts.length) L.polyline(linePts, { color: "#facc15", weight: 2 }).addTo(activeLayer);
+
+        const bounds = L.latLngBounds([item.originCoords, item.hubCoords]);
+        map.fitBounds(bounds.pad(0.35), { maxZoom: 6 });
+
+        details.innerHTML = `
+          <div class="stat"><span class="badge">${item.radiusMiles.toLocaleString()} miles</span></div>
+          <div class="stat"><strong>Farthest Point:</strong> ${item.originName}</div>
+          <div class="stat"><strong>Nearest Hub:</strong> ${item.hubName}</div>
+          <div class="note">${item.notes}</div>
+        `;
+      }
+
+      ISOLATION_DATA.forEach((item, idx) => {
+        const opt = document.createElement("option");
+        opt.value = idx;
+        opt.textContent = `${item.country} (${item.radiusMiles.toLocaleString()} mi)`;
+        select.appendChild(opt);
       });
 
-      L.circleMarker(item.originCoords, {
-        radius: 7, color: "#f43f5e", fillColor: "#f43f5e", fillOpacity: 0.9
-      }).bindPopup(`<b>Farthest Point:</b><br>${item.originName}`).addTo(activeLayer);
-
-      L.circleMarker(item.hubCoords, {
-        radius: 7, color: "#22c55e", fillColor: "#22c55e", fillOpacity: 0.9
-      }).bindPopup(`<b>Nearest Domestic Hub:</b><br>${item.hubName}`).addTo(activeLayer);
-
-      const linePts = [];
-      const steps = 80;
-      for (let i = 0; i <= steps; i++) {
-        const f = i / steps;
-        const [lat1, lon1] = item.originCoords.map(v => (v * Math.PI) / 180);
-        const [lat2, lon2] = item.hubCoords.map(v => (v * Math.PI) / 180);
-        const d = 2 * Math.asin(Math.sqrt(
-          Math.sin((lat2 - lat1) / 2) ** 2 +
-          Math.cos(lat1) * Math.cos(lat2) * Math.sin((lon2 - lon1) / 2) ** 2
-        ));
-        if (d === 0) break;
-        const A = Math.sin((1 - f) * d) / Math.sin(d);
-        const B = Math.sin(f * d) / Math.sin(d);
-        const x = A * Math.cos(lat1) * Math.cos(lon1) + B * Math.cos(lat2) * Math.cos(lon2);
-        const y = A * Math.cos(lat1) * Math.sin(lon1) + B * Math.cos(lat2) * Math.sin(lon2);
-        const z = A * Math.sin(lat1) + B * Math.sin(lat2);
-        const lat = (Math.atan2(z, Math.sqrt(x * x + y * y)) * 180) / Math.PI;
-        const lon = (Math.atan2(y, x) * 180) / Math.PI;
-        if (linePts.length && Math.abs(lon - linePts[linePts.length - 1][1]) > 180) {
-          L.polyline([...linePts], { color: "#facc15", weight: 2 }).addTo(activeLayer);
-          linePts.length = 0;
-        }
-        linePts.push([lat, lon]);
-      }
-      if (linePts.length) L.polyline(linePts, { color: "#facc15", weight: 2 }).addTo(activeLayer);
-
-      const bounds = L.latLngBounds([item.originCoords, item.hubCoords]);
-      map.fitBounds(bounds.pad(0.35), { maxZoom: 6 });
-
-      details.innerHTML = `
-        <div class="stat"><span class="badge">${item.radiusMiles.toLocaleString()} miles</span></div>
-        <div class="stat"><strong>Farthest Point:</strong> ${item.originName}</div>
-        <div class="stat"><strong>Nearest Hub:</strong> ${item.hubName}</div>
-        <div class="note">${item.notes}</div>
-      `;
+      select.addEventListener("change", e => renderCountry(ISOLATION_DATA[e.target.value]));
+      renderCountry(ISOLATION_DATA[0]);
     }
-
-    ISOLATION_DATA.forEach((item, idx) => {
-      const opt = document.createElement("option");
-      opt.value = idx;
-      opt.textContent = `${item.country} (${item.radiusMiles.toLocaleString()} mi)`;
-      select.appendChild(opt);
-    });
-
-    select.addEventListener("change", e => renderCountry(ISOLATION_DATA[e.target.value]));
-    renderCountry(ISOLATION_DATA[0]);
   </script>
 </body>
 </html>
